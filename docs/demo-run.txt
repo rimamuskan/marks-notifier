@@ -1,0 +1,133 @@
+== 1. Swagger is up on http://127.0.0.1:8010/docs ==
+  /api/v1/jobs/{job_id}
+  /api/v1/queue
+  /api/v1/queue/dead-letters
+  /api/v1/queue/dead-letters/{job_id}/requeue
+  /api/v1/submissions
+  /api/v1/submissions/{submission_id}
+  /health
+
+== 2. POST a pass: 78 / 100, Idempotency-Key: demo-pass ==
+{
+    "id": 1,
+    "job_id": "1107a150-6b98-493d-8fce-6eeff0489088",
+    "student_name": "Rhea Sharma",
+    "student_email": "rhea@example.com",
+    "obtained_marks": 78.0,
+    "total_marks": 100.0,
+    "percentage": 78.0,
+    "result": "pass",
+    "pass_mark_percent": 40.0,
+    "idempotency_key": "demo-pass",
+    "created_at": "2026-12-11T18:05:53.054688Z"
+}
+
+== 3. The same POST again (same key, same body) ==
+  HTTP/1.1 200 OK
+  idempotent-replay: true
+  same submission: 1 == 1 -> True
+  same job:        1107a150-6b98-493d-8fce-6eeff0489088 == 1107a150-6b98-493d-8fce-6eeff0489088 -> True
+
+== 4. POST a fail: 31 / 100 ==
+{
+    "id": 2,
+    "job_id": "d5c4cf18-63ae-4bc9-84df-2c19beb52d78",
+    "student_name": "Arjun Mehta",
+    "student_email": "arjun@example.com",
+    "obtained_marks": 31.0,
+    "total_marks": 100.0,
+    "percentage": 31.0,
+    "result": "fail",
+    "pass_mark_percent": 40.0,
+    "idempotency_key": null,
+    "created_at": "2026-12-11T18:05:53.128982Z"
+}
+
+== 5. queue.json before the worker runs ==
+  version 2, 2 job(s), 0 dead letter(s)
+  1107a150-6b98-493d-8fce-6eeff0489088  pass  78.00%  status=pending   attempts=0  to=rhea@example.com
+  d5c4cf18-63ae-4bc9-84df-2c19beb52d78  fail  31.00%  status=pending   attempts=0  to=arjun@example.com
+
+== 6. The worker drains the queue: python -m app.worker --once ==
+2026-12-11 23:35:53,418 INFO     app.worker: worker started: queue=data/demo-queue.json database=sqlite:///./data/demo.db mailer=console
+2026-12-11 23:35:53,419 INFO     app.worker: job 1107a150-6b98-493d-8fce-6eeff0489088: pass (78.0/100.0, 78.00%) -> rhea@example.com
+------------------------------------------------------------------------
+[console mailer] to: rhea@example.com
+Subject: Congratulations, Rhea Sharma! You passed
+
+Hi Rhea Sharma,
+
+Congratulations! You passed.
+
+  Score:      78 / 100
+  Percentage: 78.00%
+  Pass mark:  40.00%
+
+Your result has been recorded. Well done.
+
+- Marks Notifier
+------------------------------------------------------------------------
+2026-12-11 23:35:53,420 INFO     app.mailer: mail printed to the console for rhea@example.com: Congratulations, Rhea Sharma! You passed
+2026-12-11 23:35:53,448 INFO     app.worker: job 1107a150-6b98-493d-8fce-6eeff0489088 done via console
+2026-12-11 23:35:53,449 INFO     app.worker: job d5c4cf18-63ae-4bc9-84df-2c19beb52d78: fail (31.0/100.0, 31.00%) -> arjun@example.com
+------------------------------------------------------------------------
+[console mailer] to: arjun@example.com
+Subject: Unfortunately, Arjun Mehta, you did not pass
+
+Hi Arjun Mehta,
+
+Unfortunately, you did not pass this time.
+
+  Score:      31 / 100
+  Percentage: 31.00%
+  Pass mark:  40.00%
+
+You were 9.00 percentage points short of the pass mark.
+
+Your result has been recorded. Please talk to your instructor about the next attempt.
+
+- Marks Notifier
+------------------------------------------------------------------------
+2026-12-11 23:35:53,449 INFO     app.mailer: mail printed to the console for arjun@example.com: Unfortunately, Arjun Mehta, you did not pass
+2026-12-11 23:35:53,451 INFO     app.worker: job d5c4cf18-63ae-4bc9-84df-2c19beb52d78 done via console
+2026-12-11 23:35:53,451 INFO     app.worker: worker finished: 2 job(s) processed
+
+== 7. queue.json after the worker ==
+  2 job(s), 0 dead letter(s)
+  1107a150-6b98-493d-8fce-6eeff0489088  status=done   attempts=1  completed_at=2026-12-11T18:05:53.448014Z
+  d5c4cf18-63ae-4bc9-84df-2c19beb52d78  status=done   attempts=1  completed_at=2026-12-11T18:05:53.450981Z
+
+== 8. Job status: GET /api/v1/jobs/1107a150-6b98-493d-8fce-6eeff0489088 ==
+  status=done attempts=1 result=pass percentage=78.0
+  notification: sent via console -> rhea@example.com
+  subject: Congratulations, Rhea Sharma! You passed
+
+== 9. A mail server that is down: SMTP pointed at a closed port, 1 attempt allowed ==
+2026-12-11 23:35:53,858 INFO     app.worker: worker started: queue=data/demo-queue.json database=sqlite:///./data/demo.db mailer=smtp
+2026-12-11 23:35:53,859 INFO     app.worker: job 7af78b7c-d434-43e1-bce9-ff57816b7a85: pass (62.0/100.0, 62.00%) -> priya@example.com
+2026-12-11 23:35:53,880 ERROR    app.mailer: SMTP send to priya@example.com failed: ConnectionRefusedError: [Errno 111] Connection refused
+2026-12-11 23:35:53,890 ERROR    app.worker: job 7af78b7c-d434-43e1-bce9-ff57816b7a85 moved to the dead-letter queue after 1 attempt(s): ConnectionRefusedError: [Errno 111] Connection refused
+2026-12-11 23:35:53,890 INFO     app.worker: worker finished: 1 job(s) processed
+
+== 10. The dead-letter queue, then a requeue and a successful send ==
+  1 dead letter(s)
+  7af78b7c-d434-43e1-bce9-ff57816b7a85  status=failed  attempts=1  last_error=ConnectionRefusedError: [Errno 111] Connection refused
+  POST /api/v1/queue/dead-letters/7af78b7c-d434-43e1-bce9-ff57816b7a85/requeue
+  now status=pending attempts=0
+  worker runs again with the console mailer:
+  [console mailer] to: priya@example.com
+  Subject: Congratulations, Priya Kulkarni! You passed
+  2026-12-11 23:35:54,276 INFO     app.worker: job 7af78b7c-d434-43e1-bce9-ff57816b7a85 done via console
+  2026-12-11 23:35:54,276 INFO     app.worker: worker finished: 1 job(s) processed
+
+== 11. What SQL holds now ==
+  submissions: id, name, email, obtained, total, percentage, result, idempotency_key
+    (1, 'Rhea Sharma', 'rhea@example.com', 78, 100, 78, 'pass', 'demo-pass')
+    (2, 'Arjun Mehta', 'arjun@example.com', 31, 100, 31, 'fail', None)
+    (3, 'Priya Kulkarni', 'priya@example.com', 62, 100, 62, 'pass', None)
+  notifications: id, job_id, recipient, transport, status, subject
+    (1, '1107a150-6b98-493d-8fce-6eeff0489088', 'rhea@example.com', 'console', 'sent', 'Congratulations, Rhea Sharma! You passed')
+    (2, 'd5c4cf18-63ae-4bc9-84df-2c19beb52d78', 'arjun@example.com', 'console', 'sent', 'Unfortunately, Arjun Mehta, you did not pass')
+    (3, '7af78b7c-d434-43e1-bce9-ff57816b7a85', 'priya@example.com', 'console', 'sent', 'Congratulations, Priya Kulkarni! You passed')
+
+== done ==
