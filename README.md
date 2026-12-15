@@ -280,4 +280,4 @@ SMTP details exist. Open questions worth a decision:
   thousands of jobs a day on one host. Beyond that, move the queue to Redis or
   Postgres with `SELECT ... FOR UPDATE SKIP LOCKED`; `QueueStore` is the only
   class that would change.
-* `flock` is POSIX only; Windows would need `msvcrt.locking`.
+  
