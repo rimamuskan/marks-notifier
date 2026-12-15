@@ -95,6 +95,7 @@ prints what SQL holds. The full transcript is in
 | GET | `/api/v1/jobs/{job_id}` | Where that mail got to: status, attempts, next retry, notification. |
 | GET | `/api/v1/queue` | The queue file as JSON: counts, recent jobs, dead letters. |
 | GET | `/api/v1/queue/dead-letters` | Jobs that used up their retries. |
+| GET | `/api/v1/stats` | Totals across every submission: passes, fails, pass rate, average percentage. |
 | POST | `/api/v1/queue/dead-letters/{job_id}/requeue` | Put one back in the queue with a fresh attempt budget. |
 | GET | `/health` | Liveness, pass mark, pending and dead-letter counts. |
 
@@ -211,6 +212,17 @@ stored on the submission with a unique index and a hash of the request body:
 The unique index means two identical requests racing each other cannot both
 win: the loser gets a replay of the winner's row instead of a second mail.
 
+### Statistics
+
+`GET /api/v1/stats` adds the `submissions` table up: how many were graded, how
+many passed and failed, the pass rate, the average percentage, and the best and
+worst percentage seen. The figures come from SQL aggregates (`count`, `avg`,
+`max`, `min`), so the call stays cheap however many rows are stored. Both the
+pass rate and the average are rounded to two decimals with the same
+`ROUND_HALF_UP` rule the verdict uses, and an empty table answers with zeros and
+`null` extremes rather than a 404. `pass_mark_percent` is the threshold a new
+submission would be graded against right now.
+
 ### Worker
 
 `python -m app.worker` loops: claim, send, record the attempt in
@@ -241,11 +253,12 @@ schema changes, delete `data/` (or add Alembic).
 python3 -m pytest
 ```
 
-59 tests: the grading rule and its boundaries, the queue (claiming, backoff,
+66 tests: the grading rule and its boundaries, the queue (claiming, backoff,
 dead letters, requeue, corrupt files, four threads racing), the API
-(validation, idempotent replay and 409, job status, health), and the worker
-(console and SMTP transports, retry after backoff, dead-lettering, requeue and
-resend).
+(validation, idempotent replay and 409, job status, health), the statistics
+summary and endpoint (empty table, pass rate and average rounding, the pass mark
+in force), and the worker (console and SMTP transports, retry after backoff,
+dead-lettering, requeue and resend).
 
 ## Layout
 
@@ -260,6 +273,7 @@ app/
   web.py          FastAPI app: Swagger + endpoints
   worker.py       the worker loop and its CLI
   schemas.py      request/response models shown in Swagger
+  stats.py        totals, pass rate and averages over the submissions
 tests/            pytest suite
 scripts/demo.sh   the end-to-end demo
 docs/demo-run.txt recorded output of that demo

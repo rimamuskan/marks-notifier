@@ -33,6 +33,7 @@ from app.db import init_db, make_engine, make_session_factory
 from app.grading import evaluate
 from app.models import Notification, Submission
 from app.queue_store import Job, QueueError, QueueStore
+from app.stats import summarise
 from app.schemas import (
     DeadLetterList,
     HealthRead,
@@ -40,6 +41,7 @@ from app.schemas import (
     NotificationRead,
     QueueJobRead,
     QueueStatus,
+    StatsRead,
     SubmissionCreate,
     SubmissionRead,
 )
@@ -57,6 +59,8 @@ queues a result mail.
   asynchronously
 * send an `Idempotency-Key` header to make a retried POST safe
 * `GET /api/v1/jobs/{job_id}` reports where that mail got to
+* `GET /api/v1/stats` adds up every submission: passes, fails, pass rate and
+average percentage
 """
 
 TAGS_METADATA = [
@@ -387,6 +391,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) from exc
         logger.info("job %s requeued from the dead-letter queue", job_id)
         return QueueJobRead(**job.to_dict())
+
+    @app.get(
+        "/api/v1/stats",
+        response_model=StatsRead,
+        tags=["ops"],
+        summary="Pass/fail statistics across every submission",
+    )
+    def read_stats(session: Session = Depends(get_session)) -> StatsRead:
+        summary = summarise(session)
+        return StatsRead(
+            total_submissions=summary.total_submissions,
+            passes=summary.passes,
+            fails=summary.fails,
+            pass_rate_percent=summary.pass_rate_percent,
+            average_percentage=summary.average_percentage,
+            highest_percentage=summary.highest_percentage,
+            lowest_percentage=summary.lowest_percentage,
+            pass_mark_percent=settings.pass_mark_percent,
+        )
 
     @app.get(
         "/health",
