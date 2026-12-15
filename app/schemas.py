@@ -173,3 +173,29 @@ class HealthRead(BaseModel):
     queue_dead_letters: int
     pass_mark_percent: float
     mailer: Literal["smtp", "console"]
+
+
+class StatsRead(BaseModel):
+    """What every stored submission adds up to."""
+
+    total_submissions: int = Field(description="Submissions stored so far.")
+    passes: int = Field(description="Submissions graded pass.")
+    fails: int = Field(description="Submissions graded fail.")
+    pass_rate_percent: float = Field(
+        description="Share of submissions that passed, rounded to two decimals. 0 when there are none."
+    )
+    average_percentage: float = Field(
+        description=(
+            "Mean percentage across submissions, rounded to two decimals. "
+            "0 when there are none."
+        )
+    )
+    highest_percentage: float | None = Field(
+        default=None, description="Best percentage seen, or null when there are no submissions."
+    )
+    lowest_percentage: float | None = Field(
+        default=None, description="Worst percentage seen, or null when there are no submissions."
+    )
+    pass_mark_percent: float = Field(
+        description="Threshold a new submission is graded against right now."
+    )
